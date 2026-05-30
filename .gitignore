@@ -1,0 +1,16 @@
+# Secrets — never commit these
+.env
+news_digest/credentials.json
+news_digest/token.json
+
+# Preview output
+news_digest/digest_preview.html
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+*.egg-info/
+dist/
