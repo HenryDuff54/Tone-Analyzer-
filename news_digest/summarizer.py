@@ -1,8 +1,9 @@
-"""Use Claude to synthesize news feeds into a digest."""
+"""Use Claude to synthesise Gmail newsletters into a digest."""
 
 import os
 import anthropic
-from feeds import Article
+
+from gmail_reader import Newsletter
 
 _client: anthropic.Anthropic | None = None
 
@@ -17,23 +18,14 @@ def _get_client() -> anthropic.Anthropic:
     return _client
 
 
-def _format_articles(articles: list[Article]) -> str:
-    lines = []
-    for i, art in enumerate(articles, 1):
-        lines.append(f"{i}. {art.title}")
-        if art.summary:
-            lines.append(f"   {art.summary[:250]}")
-    return "\n".join(lines)
-
-
-def generate_news_synopsis(source_name: str, articles: list[Article]) -> str:
-    """Return a 4-5 bullet synopsis for one news source."""
-    if not articles:
-        return f"No articles available from {source_name} today."
+def generate_news_synopsis(newsletter: Newsletter) -> str:
+    """Return a 4-5 bullet synopsis for one newsletter."""
+    if not newsletter.found or not newsletter.text:
+        return f"No edition of {newsletter.name} received today."
 
     prompt = (
-        f"Here are today's top stories from {source_name}:\n\n"
-        f"{_format_articles(articles)}\n\n"
+        f"Below is today's edition of '{newsletter.name}' (subject: {newsletter.subject!r}):\n\n"
+        f"{newsletter.text[:6_000]}\n\n"
         "Write a concise synopsis of 4-5 bullet points covering the most important stories. "
         "Each bullet should be 1-2 sentences. Be factual, informative, and specific. "
         "Start each bullet with '- '."
@@ -41,27 +33,26 @@ def generate_news_synopsis(source_name: str, articles: list[Article]) -> str:
 
     response = _get_client().messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=400,
+        max_tokens=450,
         messages=[{"role": "user", "content": prompt}],
     )
     return response.content[0].text.strip()
 
 
-def generate_ai_brief(ai_feeds: dict[str, list[Article]]) -> str:
-    """Return a consolidated one-page AI news brief from all AI sources."""
-    lines = []
-    for source_name, articles in ai_feeds.items():
-        for art in articles[:8]:
-            snippet = art.summary[:150] if art.summary else ""
-            lines.append(f"[{source_name}] {art.title}" + (f": {snippet}" if snippet else ""))
+def generate_ai_brief(ai_newsletters: dict[str, Newsletter]) -> str:
+    """Return a consolidated one-page AI news brief from all AI newsletters."""
+    sections = []
+    for name, nl in ai_newsletters.items():
+        if nl.found and nl.text:
+            sections.append(f"=== {name} — {nl.subject} ===\n{nl.text[:2_000]}")
 
-    if not lines:
-        return "No AI news available today."
+    if not sections:
+        return "No AI newsletters received today."
 
-    combined = "\n".join(lines[:50])
+    combined = "\n\n".join(sections[:7])
 
     prompt = (
-        "Here are today's AI news stories from multiple sources:\n\n"
+        "Here are today's AI newsletters delivered to my inbox:\n\n"
         f"{combined}\n\n"
         "Create a consolidated one-page AI news brief with these exact sections:\n\n"
         "**TOP STORY**\n"
@@ -79,22 +70,22 @@ def generate_ai_brief(ai_feeds: dict[str, list[Article]]) -> str:
 
     response = _get_client().messages.create(
         model="claude-sonnet-4-6",
-        max_tokens=900,
+        max_tokens=1_000,
         messages=[{"role": "user", "content": prompt}],
     )
     return response.content[0].text.strip()
 
 
-def generate_digest(feeds: dict) -> str:
+def generate_digest(newsletters: dict) -> str:
     """Orchestrate all Claude calls and return the final HTML email."""
     from email_template import build_email_html
 
     synopses: dict[str, str] = {}
-    for source_name, articles in feeds["general"].items():
-        print(f"  Summarising {source_name}...")
-        synopses[source_name] = generate_news_synopsis(source_name, articles)
+    for name, nl in newsletters["general"].items():
+        print(f"  Summarising {name}...")
+        synopses[name] = generate_news_synopsis(nl)
 
     print("  Generating AI brief...")
-    ai_brief = generate_ai_brief(feeds["ai"])
+    ai_brief = generate_ai_brief(newsletters["ai"])
 
     return build_email_html(synopses, ai_brief)
